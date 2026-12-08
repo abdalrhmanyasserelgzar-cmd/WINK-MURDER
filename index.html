@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة الغمّازة - Wink Murder</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- مكتبة Supabase JS -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Tajawal', 'sans-serif'],
+                    },
+                    animation: {
+                        'float': 'float 3s ease-in-out infinite',
+                        'pop-in': 'popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-6px)' },
+                        },
+                        popIn: {
+                            '0%': { opacity: '0', transform: 'scale(0.92) translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #0B0F19;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(244, 63, 94, 0.12) 0px, transparent 50%);
+            background-attachment: fixed;
+            color: #F8FAFC;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: hidden;
+        }
+        .perspective-1000 { perspective: 1000px; }
+        .preserve-3d {
+            transform-style: preserve-3d;
+            transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+        }
+        .backface-hidden {
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+        }
+        .rotate-y-180 { transform: rotateY(180deg); }
+        .glass-panel {
+            background: rgba(19, 26, 42, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between antialiased overflow-x-hidden">
+
+    <!-- الشريط العلوي -->
+    <header class="w-full max-w-lg mx-auto px-3 sm:px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-br from-indigo-500 to-rose-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 shrink-0">
+                <i data-lucide="eye" class="w-5 h-5 sm:w-6 sm:h-6 text-white"></i>
+            </div>
+            <div class="min-w-0">
+                <h1 class="text-lg sm:text-xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-l from-white to-slate-300 truncate">
+                    لعبة الغمّازة
+                </h1>
+                <p id="connectionStatusText" class="text-[11px] sm:text-xs text-emerald-400 truncate">متصل وجاهز</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button id="soundToggleBtn" onclick="toggleSound()" class="p-2 sm:p-2.5 rounded-xl glass-panel text-slate-300 hover:text-white transition active:scale-95" title="كتم/تشغيل الصوت">
+                <i id="soundIcon" data-lucide="volume-2" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+            </button>
+            <button onclick="openRulesModal()" class="p-2 sm:p-2.5 rounded-xl glass-panel text-slate-300 hover:text-white transition active:scale-95" title="شرح اللعبة">
+                <i data-lucide="help-circle" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- الحاوية الرئيسية -->
+    <main class="w-full max-w-lg mx-auto px-3 sm:px-4 py-3 flex-grow flex flex-col justify-center">
+
+        <!-- 1. شاشة إنشاء أو الانضمام إلى غرفة -->
+        <section id="homeScreen" class="space-y-4 animate-pop-in w-full">
+            <div class="glass-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xl space-y-4">
+                <div>
+                    <label for="myPlayerNameInput" class="block text-xs sm:text-sm font-bold text-slate-300 mb-2">اسمك في اللعبة</label>
+                    <input
+                        type="text"
+                        id="myPlayerNameInput"
+                        placeholder="اكتب اسمك (1 إلى 18 حرفاً)..."
+                        maxlength="18"
+                        autocomplete="off"
+                        class="w-full bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition text-sm font-medium"
+                    >
+                </div>
+
+                <div class="pt-1 border-t border-slate-800/80">
+                    <button
+                        id="createRoomBtn"
+                        onclick="handleCreateRoom()"
+                        class="w-full py-3.5 rounded-2xl font-extrabold text-sm sm:text-base text-white bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 shadow-lg shadow-indigo-600/25 transition active:scale-[0.98] flex items-center justify-center gap-2"
+                    >
+                        <i data-lucide="plus-circle" class="w-5 h-5"></i>
+                        <span>إنشاء غرفة جديدة</span>
+                    </button>
+                </div>
+
+                <div class="pt-3 border-t border-slate-800/80 space-y-2.5">
+                    <label for="joinRoomCodeInput" class="block text-xs sm:text-sm font-bold text-slate-300">أو انضم بكود غرفة</label>
+                    <div class="flex items-center gap-2">
+                        <input
+                            type="text"
+                            id="joinRoomCodeInput"
+                            placeholder="كود الغرفة (مثال: A1B2C3)"
+                            maxlength="8"
+                            autocomplete="off"
+                            class="flex-1 min-w-0 bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-white uppercase tracking-widest placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition text-sm font-bold"
+                        >
+                        <button
+                            id="joinRoomBtn"
+                            onclick="handleJoinRoom()"
+                            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold px-4 py-2.5 rounded-xl transition active:scale-95 text-sm shrink-0"
+                        >
+                            دخول
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. شاشة انتظار الغرفة (Lobby) -->
+        <section id="lobbyScreen" class="hidden space-y-4 animate-pop-in w-full">
+            <div class="glass-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xl space-y-4">
+                <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                    <div>
+                        <span class="text-xs text-slate-400">كود الغرفة</span>
+                        <div class="flex items-center gap-2 mt-0.5">
+                            <span id="lobbyRoomCode" class="text-2xl font-black tracking-widest text-indigo-400">------</span>
+                            <button onclick="copyRoomCode()" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition" title="نسخ الكود">
+                                <i data-lucide="copy" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <span id="lobbyPlayersCount" class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                        0 لاعبين
+                    </span>
+                </div>
+
+                <div id="lobbyPlayersList" class="space-y-2 max-h-60 overflow-y-auto"></div>
+
+                <!-- إعدادات المضيف -->
+                <div id="hostSettingsBox" class="hidden pt-3 border-t border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center border border-sky-500/20 shrink-0">
+                                <i data-lucide="search" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <div class="font-bold text-xs sm:text-sm text-white">إضافة دور "المحقق"</div>
+                                <div class="text-[11px] text-slate-400">يساعد في كشف الغمّاز</div>
+                            </div>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input type="checkbox" id="includeDetectiveToggle" class="sr-only peer" checked onchange="playClickSound()">
+                            <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:after:-translate-x-5 peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500"></div>
+                        </label>
+                    </div>
+
+                    <button
+                        id="startRoundBtn"
+                        onclick="handleStartRound()"
+                        disabled
+                        class="w-full py-3.5 rounded-2xl font-extrabold text-base text-white bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-40 disabled:cursor-not-allowed shadow-xl shadow-indigo-600/25 transition active:scale-[0.98]"
+                    >
+                        بدء الجولة وتوزيع الأدوار
+                    </button>
+                </div>
+
+                <p id="waitingForHostText" class="hidden text-center text-xs text-slate-400 py-2">
+                    في انتظار منشئ الغرفة لبدء الجولة (3 لاعبين على الأقل)...
+                </p>
+            </div>
+        </section>
+
+        <!-- 3. شاشة كشف الدور السري الخاص بي -->
+        <section id="roleRevealScreen" class="hidden space-y-5 animate-pop-in text-center">
+            <div class="space-y-1">
+                <p class="text-slate-400 text-sm">جولة رقم <span id="roundNumberText" class="text-indigo-400 font-bold">1</span></p>
+                <h2 class="text-2xl font-black text-white">دورك السري في هذه الجولة</h2>
+            </div>
+
+            <div class="perspective-1000 w-full max-w-sm mx-auto h-72 cursor-pointer" onclick="flipMyRoleCard()">
+                <div id="roleCardInner" class="preserve-3d relative w-full h-full">
+                    <div class="backface-hidden absolute inset-0 rounded-3xl glass-panel border-2 border-indigo-500/30 flex flex-col items-center justify-center p-6 shadow-2xl">
+                        <div class="w-20 h-20 rounded-full bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center mb-4 animate-float">
+                            <i data-lucide="fingerprint" class="w-10 h-10 text-indigo-400"></i>
+                        </div>
+                        <h3 class="text-xl font-extrabold text-white mb-2">اضغط لكشف دورك</h3>
+                        <p class="text-xs text-slate-400 max-w-[220px]">تأكد أن لا أحد يرى شاشتك</p>
+                    </div>
+
+                    <div id="roleCardBack" class="backface-hidden rotate-y-180 absolute inset-0 rounded-3xl bg-slate-900 border-2 flex flex-col items-center justify-center p-6 shadow-2xl">
+                        <div id="roleIconContainer" class="w-20 h-20 rounded-3xl flex items-center justify-center mb-4 shadow-lg"></div>
+                        <span class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-1">دورك</span>
+                        <h3 id="roleTitleText" class="text-3xl font-black mb-3">---</h3>
+                        <p id="roleDescriptionText" class="text-sm text-slate-300 leading-relaxed max-w-[260px]"></p>
+                    </div>
+                </div>
+            </div>
+
+            <button
+                onclick="enterGameplayFromRole()"
+                class="w-full py-4 rounded-2xl font-extrabold text-base text-white bg-indigo-600 hover:bg-indigo-500 shadow-lg transition active:scale-95"
+            >
+                دخول ساحة اللعب
+            </button>
+        </section>
+
+        <!-- 4. شاشة اللعب المباشر -->
+        <section id="gameplayScreen" class="hidden space-y-4 animate-pop-in">
+            <div class="glass-panel rounded-3xl p-4 flex items-center justify-between shadow-lg">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                        <i data-lucide="activity" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <div class="text-xs text-slate-400">الأحياء</div>
+                        <div class="text-lg font-black text-white">
+                            <span id="aliveCountText" class="text-emerald-400">0</span> / <span id="totalPlayersText">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <button
+                    onclick="switchScreen('roleRevealScreen')"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition"
+                >
+                    عرض دوري
+                </button>
+            </div>
+
+            <div class="bg-indigo-500/10 border border-indigo-500/25 rounded-2xl p-3.5 flex items-start gap-3">
+                <i data-lucide="sparkles" class="w-5 h-5 text-indigo-400 shrink-0 mt-0.5"></i>
+                <p class="text-xs text-indigo-200 leading-relaxed">
+                    إذا غمز لك الغمّاز في السر، انتظر قليلاً ثم اضغط على زر إعلان الإقصاء الخاص بك.
+                </p>
+            </div>
+
+            <div class="glass-panel rounded-3xl p-4 shadow-xl">
+                <h3 class="text-sm font-bold text-slate-300 mb-3">حالة اللاعبين</h3>
+                <div id="gameplayPlayersList" class="space-y-2.5 max-h-72 overflow-y-auto"></div>
+            </div>
+
+            <button
+                id="eliminateSelfBtn"
+                onclick="openEliminateSelfModal()"
+                class="w-full py-3.5 rounded-2xl font-extrabold text-sm text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 transition active:scale-[0.98] flex items-center justify-center gap-2"
+            >
+                <i data-lucide="skull" class="w-4 h-4"></i>
+                <span>لقد غمز لي الغمّاز — إعلان إقصائي</span>
+            </button>
+
+            <button
+                id="openAccuseBtn"
+                onclick="openAccuseModal()"
+                class="w-full py-4 rounded-2xl font-extrabold text-base text-white bg-gradient-to-l from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 shadow-xl shadow-rose-600/25 transition active:scale-[0.98] flex items-center justify-center gap-2.5"
+            >
+                <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                <span>اتهام وكشف الغمّاز!</span>
+            </button>
+        </section>
+
+        <!-- 5. شاشة نهاية الجولة -->
+        <section id="gameOverScreen" class="hidden space-y-5 animate-pop-in text-center">
+            <div id="winnerBanner" class="glass-panel rounded-3xl p-6 border-2 shadow-2xl">
+                <div id="winnerIconBg" class="w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-3"></div>
+                <h2 id="winnerTitle" class="text-3xl font-black text-white mb-1">---</h2>
+                <p id="winnerReason" class="text-sm text-slate-300"></p>
+            </div>
+
+            <div class="glass-panel rounded-3xl p-5 text-right shadow-xl">
+                <h3 class="text-sm font-bold text-slate-300 mb-3">كشف أدوار اللاعبين</h3>
+                <div id="finalRolesSummary" class="space-y-2"></div>
+            </div>
+
+            <button
+                id="backToLobbyBtn"
+                onclick="backToRoomLobby()"
+                class="w-full py-4 rounded-2xl font-extrabold text-base text-white bg-indigo-600 hover:bg-indigo-500 shadow-lg transition active:scale-95"
+            >
+                العودة إلى غرفة الانتظار
+            </button>
+        </section>
+
+    </main>
+
+    <footer class="w-full max-w-lg mx-auto px-4 py-3 text-center text-xs text-slate-600">
+        العب بذكاء وراقب العيون 👀
+    </footer>
+
+    <!-- نافذة تأكيد الإقصاء الذاتي -->
+    <div id="eliminateModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="glass-panel w-full max-w-sm rounded-3xl p-6 border border-slate-700 shadow-2xl animate-pop-in text-center">
+            <h3 class="text-xl font-black text-white mb-2">تأكيد إقصائك؟</h3>
+            <p class="text-sm text-slate-300 mb-6">سيتم إخراجك من هذه الجولة فوراً وإبلاغ بقية اللاعبين.</p>
+            <div class="flex gap-3">
+                <button onclick="confirmEliminateSelf()" class="flex-1 py-3.5 rounded-2xl font-extrabold text-sm text-white bg-rose-600 hover:bg-rose-500 transition">
+                    تأكيد الإقصاء
+                </button>
+                <button onclick="closeEliminateModal()" class="flex-1 py-3.5 rounded-2xl font-bold text-sm text-slate-300 bg-slate-800 hover:bg-slate-700 transition">
+                    إلغاء
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة الاتهام -->
+    <div id="accuseModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-6 border border-rose-500/30 shadow-2xl animate-pop-in">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-xl font-black text-white">من هو الغمّاز؟</h3>
+                <button onclick="closeAccuseModal()" class="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 p-3 rounded-xl mb-4">
+                تحذير: اتهام شخص بريء يعني فوز الغمّاز فوراً!
+            </p>
+            <div id="accuseCandidatesList" class="space-y-2 max-h-60 overflow-y-auto mb-4"></div>
+            <button onclick="closeAccuseModal()" class="w-full py-3 rounded-xl font-bold text-sm text-slate-400 bg-slate-800 hover:bg-slate-700 transition">
+                إلغاء
+            </button>
+        </div>
+    </div>
+
+    <!-- نافذة القوانين -->
+    <div id="rulesModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-6 border border-slate-700 shadow-2xl animate-pop-in">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-xl font-black text-white">قوانين اللعبة</h3>
+                <button onclick="closeRulesModal()" class="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <ul class="space-y-2.5 text-xs text-slate-300 leading-relaxed list-disc pr-4">
+                <li>يوجد <strong>غمّاز</strong> واحد، و<strong>محقق</strong> (اختياري)، والبقية <strong>مواطنون</strong>.</li>
+                <li>يغمز الغمّاز للضحايا في السر دون أن يراه الآخرون.</li>
+                <li>إذا غمز لك الغمّاز، انتظر قليلاً ثم أعلن إقصاءك.</li>
+                <li>يفوز المواطنون بكشف الغمّاز عبر "اتهام"، ويفوز الغمّاز إذا بقي 2 فقط أو تم اتهام بريء.</li>
+            </ul>
+            <button onclick="closeRulesModal()" class="mt-5 w-full py-3 rounded-xl font-bold text-sm text-white bg-indigo-600 hover:bg-indigo-500 transition">
+                فهمت
+            </button>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toastNotification" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2 px-5 py-3 rounded-2xl bg-slate-800 border border-slate-700 text-white text-sm font-bold shadow-2xl">
+        <i id="toastIcon" data-lucide="alert-circle" class="w-4 h-4 text-amber-400"></i>
+        <span id="toastMessage"></span>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://bvbvzhjjjzaxzvgbcjdx.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_sxd1S_rOy2BPliI5doYIlA_RaqGqiZO';
+
+        const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let currentUserId = null;
+        let currentRoom = null;
+        let currentRound = null;
+        let roomPlayers = [];
+        let mySecretRole = null;
+        let isRoleFlipped = false;
+        let roomChannel = null;
+        let soundEnabled = true;
+        let synth = null;
+
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+        function playClickSound() {
+            if (!soundEnabled) return;
+            try { initAudio(); if (Tone.context.state !== 'running') Tone.start(); synth.triggerAttackRelease("C5", "32n"); } catch (e) {}
+        }
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('soundIcon').setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+            lucide.createIcons();
+            if (soundEnabled) playClickSound();
+        }
+
+        let toastTimeout;
+        function showToast(message, type = 'warning') {
+            const toast = document.getElementById('toastNotification');
+            const msgEl = document.getElementById('toastMessage');
+            const iconEl = document.getElementById('toastIcon');
+            msgEl.textContent = message;
+            iconEl.setAttribute('data-lucide', type === 'error' ? 'x-circle' : 'alert-circle');
+            iconEl.className = type === 'error' ? 'w-4 h-4 text-rose-400' : 'w-4 h-4 text-amber-400';
+            lucide.createIcons();
+            toast.classList.remove('hidden');
+            toast.classList.add('flex');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+                toast.classList.remove('flex');
+            }, 3200);
+        }
+
+        function escapeHTML(str) {
+            return String(str).replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[tag]));
+        }
+
+        function switchScreen(screenId) {
+            ['homeScreen', 'lobbyScreen', 'roleRevealScreen', 'gameplayScreen', 'gameOverScreen'].forEach(id => {
+                document.getElementById(id).classList.toggle('hidden', id !== screenId);
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        async function ensureAnonymousAuth() {
+            const { data: { session } } = await sbClient.auth.getSession();
+            if (session?.user) {
+                currentUserId = session.user.id;
+                return currentUserId;
+            }
+            const { data, error } = await sbClient.auth.signInAnonymously();
+            if (error) throw error;
+            currentUserId = data.user.id;
+            return currentUserId;
+        }
+
+        function validateName(name) {
+            const trimmed = (name || '').trim();
+            if (trimmed.length < 1 || trimmed.length > 18) {
+                showToast('اسم اللاعب يجب أن يكون من 1 إلى 18 حرفاً', 'error');
+                return null;
+            }
+            return trimmed;
+        }
+
+        async function handleCreateRoom() {
+            const name = validateName(document.getElementById('myPlayerNameInput').value);
+            if (!name) return;
+            playClickSound();
+
+            try {
+                await ensureAnonymousAuth();
+                const { data, error } = await sbClient.rpc('create_game_room', { p_player_name: name });
+                if (error) throw error;
+                const row = Array.isArray(data) ? data[0] : data;
+                await enterRoom(row.room_id);
+            } catch (err) {
+                showToast(err.message || 'تعذر إنشاء الغرفة', 'error');
+            }
+        }
+
+        async function handleJoinRoom() {
+            const name = validateName(document.getElementById('myPlayerNameInput').value);
+            if (!name) return;
+            const code = (document.getElementById('joinRoomCodeInput').value || '').trim().toUpperCase();
+            if (!code) {
+                showToast('أدخل كود الغرفة أولاً', 'error');
+                return;
+            }
+            playClickSound();
+
+            try {
+                await ensureAnonymousAuth();
+                const { data, error } = await sbClient.rpc('join_game_room', { p_code: code, p_player_name: name });
+                if (error) throw error;
+                const row = Array.isArray(data) ? data[0] : data;
+                await enterRoom(row.room_id);
+            } catch (err) {
+                showToast(err.message || 'تعذر الانضمام للغرفة', 'error');
+            }
+        }
+
+        async function enterRoom(roomId) {
+            await refreshRoomState(roomId);
+            subscribeToRoom(roomId);
+            syncUIWithState();
+        }
+
+        async function refreshRoomState(roomId = currentRoom?.id) {
+            if (!roomId) return;
+
+            const { data: roomData, error: roomErr } = await sbClient
+                .from('rooms')
+                .select('*')
+                .eq('id', roomId)
+                .single();
+            if (roomErr) throw roomErr;
+            currentRoom = roomData;
+
+            const { data: playersData, error: playersErr } = await sbClient
+                .from('room_players')
+                .select('*')
+                .eq('room_id', roomId)
+                .order('joined_at', { ascending: true });
+            if (playersErr) throw playersErr;
+            roomPlayers = playersData || [];
+
+            const { data: roundsData } = await sbClient
+                .from('game_rounds')
+                .select('*')
+                .eq('room_id', roomId)
+                .order('round_number', { ascending: false })
+                .limit(1);
+
+            const latestRound = (roundsData && roundsData[0]) || null;
+            const roundChanged = latestRound && latestRound.id !== currentRound?.id;
+            currentRound = latestRound;
+
+            if (currentRound && (roundChanged || !mySecretRole)) {
+                try {
+                    const { data: roleData } = await sbClient.rpc('get_my_secret_role', { p_round_id: currentRound.id });
+                    mySecretRole = roleData;
+                    isRoleFlipped = false;
+                    prepareRoleCard();
+                } catch (e) {
+                    mySecretRole = null;
+                }
+            }
+        }
+
+        function subscribeToRoom(roomId) {
+            if (roomChannel) {
+                sbClient.removeChannel(roomChannel);
+            }
+            roomChannel = sbClient
+                .channel(`room-${roomId}`)
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` }, async () => {
+                    await refreshRoomState(roomId);
+                    syncUIWithState();
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_id=eq.${roomId}` }, async () => {
+                    await refreshRoomState(roomId);
+                    syncUIWithState();
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'game_rounds', filter: `room_id=eq.${roomId}` }, async () => {
+                    await refreshRoomState(roomId);
+                    syncUIWithState();
+                })
+                .subscribe();
+        }
+
+        function syncUIWithState() {
+            if (!currentRoom) return;
+
+            if (currentRoom.status === 'waiting') {
+                renderLobby();
+                switchScreen('lobbyScreen');
+            } else if (currentRoom.status === 'playing') {
+                const activeScreen = ['roleRevealScreen', 'gameplayScreen'].find(id => !document.getElementById(id).classList.contains('hidden'));
+                renderGameplay();
+                if (!activeScreen) {
+                    switchScreen('roleRevealScreen');
+                }
+            } else if (currentRoom.status === 'finished') {
+                renderGameOver();
+                switchScreen('gameOverScreen');
+            }
+        }
+
+        function renderLobby() {
+            document.getElementById('lobbyRoomCode').textContent = currentRoom.code;
+            document.getElementById('lobbyPlayersCount').textContent = `${roomPlayers.length} لاعب`;
+
+            document.getElementById('lobbyPlayersList').innerHTML = roomPlayers.map((p, idx) => `
+                <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-7 h-7 rounded-lg bg-indigo-500/20 text-indigo-300 text-xs font-bold flex items-center justify-center">${idx + 1}</span>
+                        <span class="font-bold text-sm text-white">${escapeHTML(p.player_name)}</span>
+                    </div>
+                    ${p.is_host ? '<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">المضيف</span>' : ''}
+                </div>
+            `).join('');
+
+            const isHost = currentRoom.host_user_id === currentUserId;
+            document.getElementById('hostSettingsBox').classList.toggle('hidden', !isHost);
+            document.getElementById('waitingForHostText').classList.toggle('hidden', isHost);
+
+            if (isHost) {
+                document.getElementById('startRoundBtn').disabled = roomPlayers.length < 3;
+            }
+            lucide.createIcons();
+        }
+
+        function copyRoomCode() {
+            if (!currentRoom?.code) return;
+            navigator.clipboard?.writeText(currentRoom.code);
+            showToast('تم نسخ كود الغرفة');
+        }
+
+        async function handleStartRound() {
+            playClickSound();
+            const includeDetective = document.getElementById('includeDetectiveToggle').checked;
+            try {
+                const { error } = await sbClient.rpc('start_game_round', {
+                    p_room_id: currentRoom.id,
+                    p_include_detective: includeDetective
+                });
+                if (error) throw error;
+                await refreshRoomState(currentRoom.id);
+                isRoleFlipped = false;
+                prepareRoleCard();
+                switchScreen('roleRevealScreen');
+            } catch (err) {
+                showToast(err.message || 'تعذر بدء الجولة', 'error');
+            }
+        }
+
+        function prepareRoleCard() {
+            document.getElementById('roundNumberText').textContent = currentRound?.round_number || 1;
+            document.getElementById('roleCardInner').classList.toggle('rotate-y-180', isRoleFlipped);
+
+            const back = document.getElementById('roleCardBack');
+            const iconBox = document.getElementById('roleIconContainer');
+            const title = document.getElementById('roleTitleText');
+            const desc = document.getElementById('roleDescriptionText');
+
+            if (mySecretRole === 'winker') {
+                back.className = 'backface-hidden rotate-y-180 absolute inset-0 rounded-3xl bg-gradient-to-b from-rose-950 to-slate-900 border-2 border-rose-500 flex flex-col items-center justify-center p-6 shadow-2xl';
+                iconBox.className = 'w-20 h-20 rounded-3xl bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center justify-center mb-4';
+                iconBox.innerHTML = '<i data-lucide="eye" class="w-10 h-10"></i>';
+                title.textContent = 'أنت الغمّاز!';
+                title.className = 'text-3xl font-black text-rose-400 mb-3';
+                desc.textContent = 'اغمز للضحايا في السر دون أن يكشفك الآخرون.';
+            } else if (mySecretRole === 'detective') {
+                back.className = 'backface-hidden rotate-y-180 absolute inset-0 rounded-3xl bg-gradient-to-b from-sky-950 to-slate-900 border-2 border-sky-500 flex flex-col items-center justify-center p-6 shadow-2xl';
+                iconBox.className = 'w-20 h-20 rounded-3xl bg-sky-500/20 text-sky-400 border border-sky-500/40 flex items-center justify-center mb-4';
+                iconBox.innerHTML = '<i data-lucide="search" class="w-10 h-10"></i>';
+                title.textContent = 'أنت المحقق!';
+                title.className = 'text-3xl font-black text-sky-400 mb-3';
+                desc.textContent = 'راقب الجميع واكتشف الغمّاز قبل فوات الأوان.';
+            } else {
+                back.className = 'backface-hidden rotate-y-180 absolute inset-0 rounded-3xl bg-gradient-to-b from-emerald-950 to-slate-900 border-2 border-emerald-500 flex flex-col items-center justify-center p-6 shadow-2xl';
+                iconBox.className = 'w-20 h-20 rounded-3xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center mb-4';
+                iconBox.innerHTML = '<i data-lucide="shield-check" class="w-10 h-10"></i>';
+                title.textContent = 'أنت مواطن';
+                title.className = 'text-3xl font-black text-emerald-400 mb-3';
+                desc.textContent = 'ابقَ حذراً وراقب من يغمز للآخرين.';
+            }
+            lucide.createIcons();
+        }
+
+        function flipMyRoleCard() {
+            if (isRoleFlipped) return;
+            isRoleFlipped = true;
+            playClickSound();
+            document.getElementById('roleCardInner').classList.add('rotate-y-180');
+        }
+
+        function enterGameplayFromRole() {
+            playClickSound();
+            renderGameplay();
+            switchScreen('gameplayScreen');
+        }
+
+        function renderGameplay() {
+            const alivePlayers = roomPlayers.filter(p => p.is_alive);
+            const me = roomPlayers.find(p => p.user_id === currentUserId);
+
+            document.getElementById('aliveCountText').textContent = alivePlayers.length;
+            document.getElementById('totalPlayersText').textContent = roomPlayers.length;
+
+            document.getElementById('gameplayPlayersList').innerHTML = roomPlayers.map(p => `
+                <div class="flex items-center justify-between p-3.5 rounded-2xl ${p.is_alive ? 'bg-slate-900/90 border border-slate-800' : 'bg-slate-950/60 border border-slate-900 opacity-60'}">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-2.5 h-2.5 rounded-full ${p.is_alive ? 'bg-emerald-400' : 'bg-rose-500'}"></span>
+                        <span class="font-bold text-sm ${p.is_alive ? 'text-white' : 'text-slate-400 line-through'}">${escapeHTML(p.player_name)}</span>
+                        ${p.user_id === currentUserId ? '<span class="text-[10px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">أنت</span>' : ''}
+                    </div>
+                    <span class="text-xs font-bold ${p.is_alive ? 'text-emerald-400' : 'text-slate-500'}">
+                        ${p.is_alive ? 'على قيد الحياة' : 'مُقصى'}
+                    </span>
+                </div>
+            `).join('');
+
+            const canEliminateSelf = Boolean(me && me.is_alive);
+            document.getElementById('eliminateSelfBtn').disabled = !canEliminateSelf;
+            document.getElementById('eliminateSelfBtn').classList.toggle('opacity-40', !canEliminateSelf);
+            lucide.createIcons();
+        }
+
+        function openEliminateSelfModal() {
+            playClickSound();
+            document.getElementById('eliminateModal').classList.remove('hidden');
+            document.getElementById('eliminateModal').classList.add('flex');
+        }
+        function closeEliminateModal() {
+            document.getElementById('eliminateModal').classList.add('hidden');
+            document.getElementById('eliminateModal').classList.remove('flex');
+        }
+        async function confirmEliminateSelf() {
+            closeEliminateModal();
+            try {
+                const { error } = await sbClient.rpc('eliminate_self', { p_round_id: currentRound.id });
+                if (error) throw error;
+                await refreshRoomState(currentRoom.id);
+                syncUIWithState();
+            } catch (err) {
+                showToast(err.message || 'تعذر تسجيل الإقصاء', 'error');
+            }
+        }
+
+        function openAccuseModal() {
+            playClickSound();
+            const alivePlayers = roomPlayers.filter(p => p.is_alive);
+            document.getElementById('accuseCandidatesList').innerHTML = alivePlayers.map(p => `
+                <button onclick="executeAccusation('${p.user_id}')" class="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-900 hover:bg-rose-950/50 border border-slate-800 hover:border-rose-500/50 transition text-right">
+                    <span class="font-bold text-white">${escapeHTML(p.player_name)}</span>
+                    <span class="text-xs font-bold px-3 py-1 rounded-lg bg-rose-600 text-white">اتهام</span>
+                </button>
+            `).join('');
+            document.getElementById('accuseModal').classList.remove('hidden');
+            document.getElementById('accuseModal').classList.add('flex');
+        }
+        function closeAccuseModal() {
+            document.getElementById('accuseModal').classList.add('hidden');
+            document.getElementById('accuseModal').classList.remove('flex');
+        }
+        async function executeAccusation(targetUserId) {
+            closeAccuseModal();
+            try {
+                const { error } = await sbClient.rpc('accuse_player', {
+                    p_round_id: currentRound.id,
+                    p_target_user_id: targetUserId
+                });
+                if (error) throw error;
+                await refreshRoomState(currentRoom.id);
+                syncUIWithState();
+            } catch (err) {
+                showToast(err.message || 'تعذر تنفيذ الاتهام', 'error');
+            }
+        }
+
+        async function renderGameOver() {
+            const citizensWon = currentRound?.winner === 'citizens';
+            const iconBg = document.getElementById('winnerIconBg');
+            const title = document.getElementById('winnerTitle');
+            const reason = document.getElementById('winnerReason');
+
+            if (citizensWon) {
+                iconBg.className = 'w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+                iconBg.innerHTML = '<i data-lucide="trophy" class="w-10 h-10"></i>';
+                title.textContent = 'فاز المواطنون!';
+                title.className = 'text-3xl font-black text-emerald-400 mb-1';
+                reason.textContent = 'تم كشف الغمّاز بنجاح.';
+            } else {
+                iconBg.className = 'w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-3 bg-rose-500/20 text-rose-400 border border-rose-500/40';
+                iconBg.innerHTML = '<i data-lucide="eye" class="w-10 h-10"></i>';
+                title.textContent = 'فاز الغمّاز!';
+                title.className = 'text-3xl font-black text-rose-400 mb-1';
+                reason.textContent = 'تمكن الغمّاز من حسم الجولة.';
+            }
+
+            try {
+                const { data, error } = await sbClient.rpc('reveal_round_roles', { p_round_id: currentRound.id });
+                if (error) throw error;
+                const roleLabels = {
+                    winker: '<span class="px-3 py-1 rounded-xl text-xs font-extrabold bg-rose-500/20 text-rose-400">الغمّاز 👁️</span>',
+                    detective: '<span class="px-3 py-1 rounded-xl text-xs font-extrabold bg-sky-500/20 text-sky-400">المحقق 🔍</span>',
+                    citizen: '<span class="px-3 py-1 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-400">مواطن 🛡️</span>'
+                };
+                document.getElementById('finalRolesSummary').innerHTML = (data || []).map(row => `
+                    <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-900/80 border border-slate-800">
+                        <span class="font-bold text-sm text-white">${escapeHTML(row.player_name)}</span>
+                        ${roleLabels[row.role] || ''}
+                    </div>
+                `).join('');
+            } catch (err) {
+                showToast(err.message || 'تعذر كشف الأدوار', 'error');
+            }
+            lucide.createIcons();
+        }
+
+        async function backToRoomLobby() {
+            if (!currentRoom) return;
+            playClickSound();
+            if (currentRoom.host_user_id === currentUserId) {
+                await sbClient.from('rooms').update({ status: 'waiting' }).eq('id', currentRoom.id);
+            }
+            mySecretRole = null;
+            isRoleFlipped = false;
+            await refreshRoomState(currentRoom.id);
+            syncUIWithState();
+        }
+
+        function openRulesModal() {
+            document.getElementById('rulesModal').classList.remove('hidden');
+            document.getElementById('rulesModal').classList.add('flex');
+        }
+        function closeRulesModal() {
+            document.getElementById('rulesModal').classList.add('hidden');
+            document.getElementById('rulesModal').classList.remove('flex');
+        }
+
+        window.onload = () => lucide.createIcons();
+    </script>
+</body>
+</html>
